@@ -1,0 +1,120 @@
+/* style.css */
+
+/* 1. Estilos Globales y Centrado del Body */
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background-color: #f0f2f5; /* Fondo gris claro */
+    display: flex;
+    justify-content: center; /* Centrado horizontal */
+    align-items: center; /* Centrado vertical */
+    min-height: 100vh; /* Asegura que ocupe toda la altura de la ventana */
+    margin: 0;
+}
+
+/* 2. Contenedor Principal del Formulario */
+.login-container {
+    background: white;
+    padding: 30px;
+    border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); /* Sombra suave */
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 380px; /* Ancho máximo para el formulario */
+}
+
+/* 3. Título */
+h2 {
+    text-align: center;
+    color: #1c1e21;
+    margin-bottom: 20px;
+}
+
+/* 4. Estilos de Inputs y Botones (aplicables a todos los inputs excepto el password, si está en el contenedor) */
+#authForm input {
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 15px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    box-sizing: border-box; /* Incluir padding y borde en el ancho total */
+    font-size: 16px;
+}
+
+/* 👁️ Nuevos estilos para el contenedor de contraseña */
+.password-container {
+    position: relative; /* Clave para posicionar el icono */
+    /* Este contenedor reemplaza el margin-bottom del input normal */
+    margin-bottom: 15px; 
+}
+
+/* Aseguramos que el input de email tenga su margen inferior normal */
+#email {
+    margin-bottom: 15px;
+}
+
+/* El input de contraseña dentro del contenedor */
+.password-container #password {
+    width: 100%;
+    padding-right: 40px; /* Hace espacio para el icono */
+    margin-bottom: 0; /* No debe tener margen inferior aquí */
+}
+
+/* Estilos para el icono de ojo */
+#togglePassword {
+    position: absolute;
+    top: 50%;
+    right: 10px; /* Posición a la derecha */
+    transform: translateY(-50%);
+    cursor: pointer;
+    color: #a0a0a0; /* Color discreto */
+    z-index: 10;
+    font-size: 1.1em;
+    transition: color 0.2s;
+}
+#togglePassword:hover {
+    color: #039be5;
+}
+
+
+/* 5. Estilos de los botones */
+.login-container button {
+    width: 100%;
+    padding: 12px;
+    margin-top: 5px;
+    margin-bottom: 10px;
+    border: none;
+    border-radius: 6px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background-color 0.3s;
+}
+
+/* Botón de Iniciar Sesión (color primario) */
+#loginBtn {
+    background-color: #039be5; /* Azul primario */
+    color: white;
+}
+#loginBtn:hover {
+    background-color: #0288d1;
+}
+
+/* Botón de Registrarse (color secundario) */
+#signupBtn {
+    background-color: #42b72a; /* Verde */
+    color: white;
+}
+#signupBtn:hover {
+    background-color: #36a420;
+}
+
+/* 6. Estilo para Mensajes de Error/Éxito */
+#message {
+    margin-top: 15px;
+    padding: 10px;
+    text-align: center;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: bold;
+}

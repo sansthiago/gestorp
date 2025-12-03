@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Menú Interactivo - El Buen Provecho</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f0f4f8;
+    }
+    .menu-button {
+      transition: all 0.3s ease;
+      transform: scale(1);
+    }
+    .menu-button:hover {
+      transform: scale(1.03);
+      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+    }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+    }
+    .modal-content {
+      background: white;
+      border-radius: 1rem;
+      padding: 2rem;
+      width: 95%;
+      max-width: 700px;
+      max-height: 90vh;
+      overflow-y: auto;
+      position: relative;
+      animation: slideIn 0.3s ease-out;
+    }
+    @keyframes slideIn {
+      from { transform: translateY(-50px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .close-button {
+      position: absolute;
+      top: 1rem;
+      right: 1rem;
+      font-size: 2rem;
+      color: #ef4444;
+      cursor: pointer;
+    }
+    .close-button:hover {
+      color: #b91c1c;
+    }
+    @media (min-width:1024px){
+      .sticky-panel {
+        position: sticky;
+        top: 2rem;
+        align-self: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="bg-white shadow-lg p-4 flex justify-between items-center sticky top-0 z-50">
+    <h1 class="text-2xl font-extrabold text-indigo-700">El Buen Provecho POS</h1>
+    <div class="flex items-center space-x-4">
+      <button id="modeToggleButton" onclick="toggleMode()" class="px-4 py-2 bg-red-500 text-white font-bold rounded-lg shadow-md hover:bg-red-600 transition">
+        Cambiar a Modo Cocinero
+      </button>
+      <button onclick="logout()" class="px-4 py-2 bg-gray-500 text-white font-bold rounded-lg shadow-md hover:bg-gray-600 transition">
+        Cerrar Sesión
+      </button>
+    </div>
+  </header>
+
+  <div id="mainContent" class="p-6 md:p-10 min-h-screen"></div>
+
+  <div id="menuModal" class="modal-overlay">
+    <div class="modal-content">
+      <button onclick="closeModal()" class="close-button">&times;</button>
+      <h2 id="modalTitle" class="text-3xl font-bold text-gray-800 mb-6 border-b pb-3"></h2>
+      <div id="modalProductsContainer" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <div id="paymentModal" class="modal-overlay">
+    <div class="modal-content">
+      <button onclick="closePaymentModal()" class="close-button">&times;</button>
+      <h2 class="text-2xl font-bold text-gray-800 mb-4">Confirmación de Pago</h2>
+      <p id="paymentTotal" class="text-xl text-indigo-700 font-bold mb-4"></p>
+      <div class="flex justify-center mb-4">
+        <img id="qrImage" src="https://scontent.flim1-4.fna.fbcdn.net/v/t39.30808-6/594067992_1386045989795495_6167382089506232107_n.jpg?stp=dst-jpg_s590x590_tt6&_nc_cat=111&ccb=1-7&_nc_sid=127cfc&_nc_eui2=AeFLR2fqP2rAuhe5c8BsT6P-0qPaaZ0fiS_So9ppnR-JL9Gf1jW0Lmrc7vvlPlP2xeSEp2cdqntixUqUh3oHce45&_nc_ohc=5hHIxJrT3AIQ7kNvwGfz4HK&_nc_oc=AdmiEGvC55uzNTo9MUnOOlN4OlUJrLcXc2rl3hJ4-v06HgY5thYjE2SU6qFNiwcPUTQ&_nc_zt=23&_nc_ht=scontent.flim1-4.fna&_nc_gid=uD0I2AlXeW0k3WpH_4EZIw&oh=00_Afl7gaNj9qIXb212BmvgphPpAyGqHHznvb5HtTyAmT0hQw&oe=69366A50" alt="QR de Yape" class="w-70 h-70 object-contain border rounded-lg shadow-md"/>
+      </div>
+      <button onclick="confirmPayment()" class="w-full mt-4 p-3 bg-green-600 text-white font-bold rounded-xl hover:bg-green-700 transition shadow-lg">
+        Pago recibido
+      </button>
+    </div>
+  </div>
+</body>
+</html>
+<!-- Firebase SDKs y lógica principal -->
+<script src="https://www.gstatic.com/firebasejs/9.1.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.1.0/firebase-auth-compat.js"></script>
+<script src="firebase-config.js"></script>
+
+<script>
+  // Protección de ruta con Firebase Auth
+  if (typeof auth !== 'undefined') {
+    auth.onAuthStateChanged((user) => {
+      if (!user) {
+        window.location.href = 'index.html';
+      }
+    });
+  }
+
+  // Estado global
+  let order = [];
+  let pendingOrders = [];
+  let completedOrders = [];
+  let currentMode = 'waiter';
+
+  const ORDER_KEY = 'restaurantOrders_pending';
+  const COMPLETED_KEY = 'restaurantOrders_completed';
+
+  function loadOrdersFromLocalStorage() {
+    try {
+      const pendingJson = localStorage.getItem(ORDER_KEY);
+      const completedJson = localStorage.getItem(COMPLETED_KEY);
+
+      pendingOrders = pendingJson ? JSON.parse(pendingJson) : [];
+      completedOrders = completedJson ? JSON.parse(completedJson) : [];
+
+      pendingOrders.sort((a, b) => a.timestamp - b.timestamp);
+      completedOrders.sort((a, b) => (b.deliveredAt || b.timestamp) - (a.deliveredAt || a.timestamp));
+    } catch (e) {
+      console.error("Error al cargar pedidos desde LocalStorage:", e);
+      pendingOrders = [];
+      completedOrders = [];
+    }
+  }
+
+  function savePendingOrders() {
+    localStorage.setItem(ORDER_KEY, JSON.stringify(pendingOrders));
+  }
+
+  function saveCompletedOrders() {
+    completedOrders = completedOrders.slice(0, 20);
+    localStorage.setItem(COMPLETED_KEY, JSON.stringify(completedOrders));
+  }
+
+  // Datos del menú
+  const MENU_DATA = {
+    hamburguesas: [
+      { emoji: '🍔', name: 'Clásica Americana', description: 'Carne de res, queso cheddar, lechuga, tomate y salsa especial.', price: 9.50 },
+      { emoji: '🥓', name: 'Doble Bacon', description: 'Doble carne, doble queso y extra bacon crujiente.', price: 13.00 },
+      { emoji: '🌶️', name: 'Picante Fuego', description: 'Jalapeños, cebolla caramelizada y aderezo de chipotle.', price: 11.50 },
+      { emoji: '🌱', name: 'Vegetariana', description: 'Medallón de lentejas, aguacate y pan integral.', price: 10.00 },
+      { emoji: '🍄', name: 'Champiñón Suizo', description: 'Carne con queso suizo derretido y champiñones salteados.', price: 12.50 },
+      { emoji: '👑', name: 'Hamburguesa Premium', description: 'Carne Kobe, trufa negra y pan brioche.', price: 18.00 }
+    ],
+    platos: [
+      { emoji: '🥩', name: 'Bistec a la Parrilla', description: 'Corte de res de 300g con papas rústicas y verduras.', price: 17.99 },
+      { emoji: '🐟', name: 'Salmón Glaseado', description: 'Filete de salmón en salsa teriyaki con arroz salvaje.', price: 16.50 },
+      { emoji: '🍝', name: 'Pasta Carbonara', description: 'Clásica pasta italiana con huevo, queso y panceta.', price: 12.00 },
+      { emoji: '🐔', name: 'Pollo al Curry', description: 'Pechuga de pollo en salsa de curry y leche de coco, arroz blanco.', price: 14.50 },
+      { emoji: '🦐', name: 'Camarones al Ajillo', description: 'Camarones salteados en aceite de oliva y ajo, pan tostado.', price: 19.50 },
+      { emoji: '🍖', name: 'Costillas BBQ', description: 'Costillas de cerdo bañadas en salsa barbacoa, con ensalada coleslaw.', price: 15.99 }
+    ],
+    postres: [
+      { emoji: '🍰', name: 'Tarta de Queso', description: 'Tarta de queso horneada con mermelada de frutos rojos.', price: 6.00 },
+      { emoji: '🍫', name: 'Volcán de Chocolate', description: 'Bizcocho tibio de chocolate con centro líquido.', price: 7.50 },
+      { emoji: '🍨', name: 'Copa de Helado', description: 'Tres bolas de helado a elegir, con crema batida.', price: 5.50 },
+      { emoji: '🍎', name: 'Pie de Manzana', description: 'Pastel de manzana con helado de vainilla.', price: 6.50 },
+      { emoji: '🍮', name: 'Flan Casero', description: 'Flan de huevo tradicional con caramelo líquido.', price: 5.00 },
+      { emoji: '🍇', name: 'Macedonia de Frutas', description: 'Mix de frutas frescas de temporada.', price: 4.50 }
+    ],
+    bebidas: [
+      { emoji: '🥤', name: 'Limonada Rosa', description: 'Limonada natural con fresa y menta.', price: 3.50 },
+      { emoji: '☕', name: 'Café Espresso', description: 'Shot intenso de café recién molido.', price: 2.50 },
+      { emoji: '🍵', name: 'Té Verde Helado', description: 'Refrescante té verde con miel.', price: 3.00 },
+      { emoji: '🥛', name: 'Malteada de Vainilla', description: 'Batido espeso de helado de vainilla.', price: 4.50 },
+      { emoji: '🧃', name: 'Jugo de Naranja', description: 'Zumo 100% natural, recién exprimido.', price: 4.00 },
+      { emoji: '💧', name: 'Agua Mineral', description: 'Botella de agua con gas o sin gas.', price: 2.00 }
+    ],
+    licores: [
+      { emoji: '🍷', name: 'Copa de Tinto', description: 'Vino tinto Crianza, D.O. Rioja.', price: 8.00 },
+      { emoji: '🍸', name: 'Martini Clásico', description: 'Gin o Vodka con Vermouth seco.', price: 10.50 },
+      { emoji: '🍺', name: 'Cerveza Artesanal', description: 'Cerveza rubia de trigo, 330ml.', price: 5.00 },
+      { emoji: '🥃', name: 'Whisky Añejo', description: 'Whisky escocés de 12 años.', price: 15.00 },
+      { emoji: '🍹', name: 'Mojito Cubano', description: 'Ron, azúcar, lima, hierbabuena y soda.', price: 9.50 },
+      { emoji: '🍾', name: 'Cava Brut Nature', description: 'Botella pequeña de Cava.', price: 18.00 }
+    ]
+  };
+
+  // Funciones de cambio de modo y logout
+  window.toggleMode = () => {
+    currentMode = currentMode === 'waiter' ? 'cook' : 'waiter';
+    renderMainContent();
+  };
+
+  window.logout = async () => {
+    try {
+      await auth.signOut();
+    } catch (error) {
+      console.error("Error al cerrar sesión:", error);
+    } finally {
+      localStorage.removeItem(ORDER_KEY);
+      localStorage.removeItem(COMPLETED_KEY);
+      order = [];
+      pendingOrders = [];
+      completedOrders = [];
+      currentMode = 'waiter';
+      window.location.href = 'index.html';
+    }
+  };
+</script>
+<script>
+  // Render principal
+  function renderMainContent() {
+    if (currentMode === 'waiter') {
+      renderWaiterMode();
+      modeToggleButton.textContent = 'Cambiar a Modo Cocinero';
+    } else {
+      renderCookMode();
+      modeToggleButton.textContent = 'Cambiar a Modo Mesero';
+    }
+  }
+
+  // Render Modo Mesero
+  function renderWaiterMode() {
+    mainContent.innerHTML = `
+      <div class="flex flex-col lg:flex-row items-start lg:justify-center lg:space-x-8">
+        <div class="w-full lg:w-3/5 xl:w-2/3 mb-8 lg:mb-0">
+          <header class="text-center lg:text-left mb-10 w-full">
+            <h1 class="text-4xl md:text-5xl font-extrabold text-gray-800 tracking-tight">
+              Menú y Toma de Pedido
+            </h1>
+            <p class="text-xl text-indigo-600 mt-2">Selecciona una categoría para iniciar el pedido.</p>
+          </header>
+          <main class="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            <button onclick="openMenuModal('hamburguesas','Hamburguesas 🍔')" class="menu-button bg-yellow-500 text-white font-bold p-4 rounded-xl">🍔 Hamburguesas</button>
+            <button onclick="openMenuModal('platos','Platos Fuertes 🥩')" class="menu-button bg-green-500 text-white font-bold p-4 rounded-xl">🥩 Platos Fuertes</button>
+            <button onclick="openMenuModal('postres','Postres 🍰')" class="menu-button bg-pink-500 text-white font-bold p-4 rounded-xl">🍰 Postres</button>
+            <button onclick="openMenuModal('bebidas','Bebidas 🥤')" class="menu-button bg-blue-500 text-white font-bold p-4 rounded-xl">🥤 Bebidas</button>
+            <button onclick="openMenuModal('licores','Licores 🥃')" class="menu-button bg-red-500 text-white font-bold p-4 rounded-xl">🥃 Licores</button>
+          </main>
+        </div>
+        <div id="orderContainer" class="w-full lg:w-2/5 xl:w-1/3 bg-white p-6 rounded-xl shadow-2xl sticky-panel"></div>
+      </div>
+    `;
+    renderOrder();
+  }
+
+  // Render Modo Cocinero
+  function renderCookMode() {
+    mainContent.innerHTML = `
+      <div class="text-center mb-10">
+        <h1 class="text-4xl md:text-5xl font-extrabold text-gray-800 tracking-tight">
+          Tablero de Cocina 👨‍🍳
+        </h1>
+        <p class="text-xl text-red-600 mt-2">¡Prepara y marca los pedidos cuando estén listos!</p>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div class="lg:col-span-2">
+          <h2 class="text-3xl font-bold text-gray-800 mb-6 border-b-4 border-red-500 pb-2">
+            Órdenes Pendientes <span class="text-red-500">(${pendingOrders.length})</span>
+          </h2>
+          <div id="pendingOrdersContainer" class="space-y-6">
+            ${pendingOrders.length === 0 ? '<p class="text-gray-500 italic p-6 bg-red-50 rounded-lg border border-red-200">No hay pedidos pendientes.</p>' : renderOrders(pendingOrders,'pending')}
+          </div>
+        </div>
+        <div class="lg:col-span-1 sticky-panel">
+          <h2 class="text-3xl font-bold text-gray-800 mb-6 border-b-4 border-green-500 pb-2">
+            Pedidos Realizados <span class="text-green-500">(${completedOrders.length})</span>
+          </h2>
+          <div id="completedOrdersContainer" class="space-y-4 max-h-[80vh] overflow-y-auto">
+            ${completedOrders.length === 0 ? '<p class="text-gray-500 italic p-4 bg-green-50 rounded-lg border border-green-200">Historial vacío.</p>' : renderOrders(completedOrders,'completed')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Render de pedidos
+  function renderOrders(orders,status){
+    let html='';
+    orders.forEach(order=>{
+      let timeDisplay='';
+      if(status==='pending'){
+        const creationTime=new Date(order.timestamp).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',hour12:false});
+        timeDisplay=`<span class="text-sm font-semibold text-gray-500">Recibido: ${creationTime}</span>`;
+      }else{
+        const deliveryDate=new Date(order.deliveredAt).toLocaleDateString('es-ES',{month:'short',day:'numeric'});
+        const deliveryTime=new Date(order.deliveredAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',hour12:false});
+        timeDisplay=`<p class="mt-2 text-green-700 font-semibold text-sm">Entregado el ${deliveryDate} a las ${deliveryTime}</p>`;
+      }
+      const bgColor=status==='pending'?'bg-white border-red-300 shadow-xl':'bg-green-50 border-green-300 shadow-md';
+      const button=status==='pending'
+        ? `<button onclick="updateOrderStatus(${order.orderNumber},'delivered')" class="mt-4 w-full p-3 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700 transition shadow-lg">Pedido Entregado</button>`
+        : timeDisplay;
+      html+=`
+        <div class="p-5 rounded-xl border-4 ${bgColor}">
+          <div class="flex justify-between items-start mb-3 border-b pb-2">
+            <h3 class="text-xl font-extrabold text-gray-800">🧾 Pedido #${order.orderNumber}</h3>
+            ${status==='pending'?timeDisplay:''}
+          </div>
+          <ul class="space-y-1">
+            ${order.items.map(item=>`<li class="text-base text-gray-700 flex justify-between"><span class="font-medium">${item.emoji} ${item.name}</span><span class="font-bold text-lg text-red-500">x${item.quantity}</span></li>`).join('')}
+          </ul>
+          <div class="mt-3 pt-3 border-t">
+            <p class="text-xl font-bold text-indigo-700 text-right">Total: $${order.total.toFixed(2)}</p>
+          </div>
+          ${button}
+        </div>`;
+    });
+    return html;
+  }
+
+  // Flujo de pedidos
+  window.finalizeOrder=(total)=>{
+    if(order.length===0)return;
+    const nextOrderNumber=pendingOrders.length+completedOrders.length+1;
+    const newOrder={
+      orderNumber:nextOrderNumber,
+      tableId:'Mesa Temporal',
+      items:order.map(item=>({emoji:item.emoji,name:item.name,quantity:item.quantity})),
+      total:total,
+      status:'pending',
+      timestamp:Date.now()
+    };
+    pendingOrders.push(newOrder);
+    savePendingOrders();
+    order=[];
+    renderOrder();
+    renderMainContent();
+  };
+
+  window.updateOrderStatus=(orderNumber,newStatus)=>{
+    if(newStatus!=='delivered')return;
+    const index=pendingOrders.findIndex(o=>o.orderNumber===orderNumber);
+    if(index!==-1){
+      const deliveredOrder=pendingOrders[index];
+      pendingOrders.splice(index,1);
+      savePendingOrders();
+      deliveredOrder.status=newStatus;
+      deliveredOrder.deliveredAt=Date.now();
+      completedOrders.unshift(deliveredOrder);
+      saveCompletedOrders();
+      renderMainContent();
+    }
+  };
+</script>
+<script>
+  // Carrito del Mesero
+  function generateProductId(categoryKey,index){ return `${categoryKey}-${index}`; }
+
+  function getProductDetails(productId){
+    const [categoryKey,indexStr]=productId.split('-');
+    const index=parseInt(indexStr);
+    if(MENU_DATA[categoryKey] && !isNaN(index) && MENU_DATA[categoryKey][index]){
+      return {...MENU_DATA[categoryKey][index],id:productId,categoryKey:categoryKey};
+    }
+    return null;
+  }
+
+  window.addToOrder=(productId)=>{
+    const existingItem=order.find(item=>item.id===productId);
+    if(existingItem){ existingItem.quantity+=1; }
+    else{
+      const productDetails=getProductDetails(productId);
+      if(productDetails){ order.push({...productDetails,quantity:1}); }
+    }
+    renderOrder();
+    highlightProductInModal(productId);
+  };
+
+  function highlightProductInModal(productId){
+    const productElement=document.getElementById(`product-${productId}`);
+    if(productElement){
+      const item=order.find(item=>item.id===productId);
+      const quantity=item?item.quantity:0;
+      const inOrder=quantity>0;
+      const addButton=productElement.querySelector('.add-to-order-button');
+      if(inOrder){
+        productElement.classList.add('bg-green-100','border-green-500','ring-2','ring-green-300');
+        productElement.classList.remove('bg-white','border-gray-200');
+        if(addButton){ addButton.textContent=`Añadido (${quantity})`; }
+      }else{
+        productElement.classList.remove('bg-green-100','border-green-500','ring-2','ring-green-300');
+        productElement.classList.add('bg-white','border-gray-200');
+        if(addButton){ addButton.textContent='Añadir al Pedido'; }
+      }
+    }
+  }
+
+  window.updateQuantity=(productId,change)=>{
+    const item=order.find(i=>i.id===productId);
+    if(item){
+      item.quantity+=change;
+      if(item.quantity<=0){ removeItem(productId); }
+      else{ renderOrder(); }
+    }
+  };
+
+  window.removeItem=(productId)=>{
+    order=order.filter(i=>i.id!==productId);
+    renderOrder();
+    highlightProductInModal(productId);
+  };
+
+  function renderOrder(){
+    const orderContainer=document.getElementById('orderContainer');
+    if(!orderContainer)return;
+    let htmlContent=`<h2 class="text-3xl font-bold text-gray-800 mb-6 border-b pb-3">🛒 Tu Pedido</h2>`;
+    let total=0;
+    if(order.length===0){
+      htmlContent+=`<p class="text-gray-500 italic p-4 text-center bg-gray-100 rounded-lg">Tu carrito está vacío.</p>`;
+    }else{
+      htmlContent+=`<div class="space-y-4">`;
+      order.forEach(item=>{
+        const subtotal=item.quantity*item.price;
+        total+=subtotal;
+        htmlContent+=`
+          <div class="flex items-center justify-between bg-gray-50 p-3 rounded-lg border border-indigo-100">
+            <div class="flex-grow">
+              <p class="font-semibold text-gray-900">${item.emoji} ${item.name}</p>
+              <p class="text-sm text-gray-500">($${item.price.toFixed(2)} c/u)</p>
+            </div>
+            <div class="flex items-center space-x-2 mx-4">
+              <button onclick="updateQuantity('${item.id}',-1)" class="w-8 h-8 bg-red-400 text-white rounded-full">-</button>
+              <span class="font-bold text-lg w-6 text-center">${item.quantity}</span>
+              <button onclick="updateQuantity('${item.id}',1)" class="w-8 h-8 bg-green-400 text-white rounded-full">+</button>
+            </div>
+            <div class="text-right flex flex-col items-end">
+              <p class="text-xl font-bold text-indigo-600">$${subtotal.toFixed(2)}</p>
+              <button onclick="removeItem('${item.id}')" class="text-red-500 hover:text-red-700 text-xs mt-1">Eliminar</button>
+            </div>
+          </div>`;
+      });
+      htmlContent+=`</div>`;
+    }
+    htmlContent+=`
+      <div class="mt-6 pt-4 border-t-2 border-indigo-200">
+        <div class="flex justify-between items-center">
+          <span class="text-2xl font-extrabold text-gray-800">Total a Pagar:</span>
+          <span class="text-3xl font-extrabold text-indigo-700">$${total.toFixed(2)}</span>
+        </div>
+        <button onclick="openPaymentModal(${total.toFixed(2)})" class="w-full mt-4 p-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition shadow-lg" ${order.length===0?'disabled':''}>
+          Confirmar Pedido
+        </button>
+      </div>`;
+    orderContainer.innerHTML=htmlContent;
+  }
+
+  // Modal de productos
+  window.openMenuModal=(categoryKey,categoryName)=>{
+    const products=MENU_DATA[categoryKey];
+    let htmlContent='';
+    modalTitle.textContent=categoryName;
+    products.forEach((product,index)=>{
+      const productId=generateProductId(categoryKey,index);
+      const itemInOrder=order.find(item=>item.id===productId);
+      const isSelected=!!itemInOrder;
+      const quantity=itemInOrder?itemInOrder.quantity:0;
+      const buttonText=isSelected?`Añadido (${quantity})`:'Añadir al Pedido';
+      htmlContent+=`
+        <div id="product-${productId}" class="flex items-start p-4 border rounded-lg shadow-md transition">
+          <div class="flex-shrink-0 text-4xl mr-4">${product.emoji}</div>
+          <div class="flex-grow">
+            <h3 class="text-xl font-semibold text-gray-900">${product.name}</h3>
+            <p class="text-gray-600 text-sm mt-1">${product.description}</p>
+          </div>
+          <div class="flex-shrink-0 ml-4 text-right">
+            <p class="text-xl font-bold text-green-600 mb-2">$${product.price.toFixed(2)}</p>
+            <button onclick="addToOrder('${productId}')" class="add-to-order-button text-sm p-2 text-white font-semibold rounded-lg transition shadow-md bg-indigo-500 hover:bg-indigo-600">${buttonText}</button>
+          </div>
+        </div>`;
+    });
+    modalProductsContainer.innerHTML=htmlContent;
+    menuModal.style.display='flex';
+  };
+  window.closeModal=()=>{ menuModal.style.display='none'; };
+
+  // Modal de pago
+  function openPaymentModal(total){
+    paymentTotal.textContent=`Total a pagar: $${Number(total).toFixed(2)}`;
+    paymentModal.style.display='flex';
+  }
+  function closePaymentModal(){ paymentModal.style.display='none'; }
+  function confirmPayment(){
+    const totalText=paymentTotal.textContent;
+    const totalNumber=parseFloat(totalText.replace(/[^0-9.]/g,''));
+    if(isNaN(totalNumber)||totalNumber<=0){ closePaymentModal(); return; }
+    finalizeOrder(totalNumber);
+    closePaymentModal();
+  }
+</script>
+<script>
+  // Eventos de cierre de modales
+  menuModal.addEventListener('click',(event)=>{
+    if(event.target===menuModal){ closeModal(); }
+  });
+  document.addEventListener('keydown',(event)=>{
+    if(event.key==='Escape' && menuModal.style.display==='flex'){ closeModal(); }
+    if(event.key==='Escape' && paymentModal.style.display==='flex'){ closePaymentModal(); }
+  });
+  paymentModal.addEventListener('click',(event)=>{
+    if(event.target===paymentModal){ closePaymentModal(); }
+  });
+
+  // Inicialización de la aplicación
+  function initializeApp(){
+    loadOrdersFromLocalStorage();
+    renderMainContent();
+  }
+  document.addEventListener('DOMContentLoaded',initializeApp);
+</script>
+
+</body>
+</html>
+
